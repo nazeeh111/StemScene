@@ -16,12 +16,23 @@ The manifest and WAV envelopes are sufficient to replay an edit without model we
 ## Sample boundaries and short fades
 
 A sample index counts one instant across all channels. The editor and CLI
-use the half-open interval `[start_sample, end_sample)`. Seconds convert by
-rounding `seconds × sample_rate` to the nearest sample. Exact half ties
+use the half-open interval `[start_sample, end_sample)`. The CLI, Python API
+and editor use [binary64 floating point](https://docs.python.org/3/tutorial/floatingpoint.html)
+for seconds. They multiply the parsed seconds by the sample rate in
+binary64, then round the product to the nearest sample. Half ties in that product
 follow [Python's even choice](https://docs.python.org/3/library/functions.html#round).
 The browser implements that rule explicitly because [Math.round](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.round)
 chooses the upper boundary at a positive tie. A selection rounding to zero
 samples cannot be auditioned or saved. Increase the end by one sample.
+
+A typed decimal half-sample can fall to either side of a tie after
+conversion. At 8 kHz, `0.0626875` seconds produces
+`501.49999999999994`. With end `0.06275` the saved interval is
+`[501, 502)`. At 44.1 kHz, `0.085` seconds produces
+`3748.5000000000005` and selects sample 3749. These are the same rules
+for start, end and requested fade. For an exact boundary, enter an integer
+in **Time entry → Samples** or use `--start-sample`, `--end-sample` and
+`--fade-samples`. Check the applied interval in the inspector or CLI receipt.
 
 For a **new or replaced** event spanning `N` samples, the applied fade at
 each edge is `min(requested, floor((N - 1) / 2))` samples. Each ramp starts

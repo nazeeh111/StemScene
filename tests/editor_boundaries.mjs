@@ -7,6 +7,10 @@ for (const [t, rate, expected] of vectors) {
   assert.equal(sampleAt(t, rate), expected);
   assert.equal(sampleAt(expected / rate, rate), expected);
 }
+// These decimal strings straddle a binary64 half after multiplication.
+assert.equal(sampleAt(Number("0.0626875"), 8000), 501);
+assert.equal(sampleAt(Number("0.06275"), 8000), 502);
+assert.equal(sampleAt(Number("0.085"), 44100), 3749);
 const project = { sample_rate: 8000, duration: 1, edits: [
   { id: "old", layer_id: "s", start_sample: 0, end_sample: 10 }
 ] };

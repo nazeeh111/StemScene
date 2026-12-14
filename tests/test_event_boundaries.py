@@ -84,3 +84,18 @@ def test_browser_and_python_agree_at_and_around_sample_ties():
     script = Path(__file__).with_name("editor_boundaries.mjs")
     subprocess.run(["node", script, module.as_uri()], input=json.dumps(vectors), text=True,
                    check=True, timeout=20)
+
+@pytest.mark.parametrize("rate,start,end,first,stop", [
+    (8000, 0.0626875, 0.06275, 501, 502),
+    (44100, 0.085, 0.1, 3749, 4410),
+    (8000, 0.0000625, 0.0003125, 0, 2),
+])
+def test_binary64_seconds_round_the_computed_product(tmp_path, rate, start, end, first, stop):
+    values = np.full((rate, 1), .25)
+    sf.write(tmp_path / "signal.wav", values, rate, subtype="DOUBLE")
+    project = Project.create(tmp_path / "signal.wav", tmp_path / "session")
+    layer = project.add_estimates({"fixture": values})["fixture"]
+    project.edit(layer, start, end, 0, fade_seconds=0)
+    event, = project.edits
+    assert (event["start_sample"], event["end_sample"]) == (first, stop)
+    assert np.flatnonzero(project.envelope(layer) == 0).tolist() == list(range(first, stop))

@@ -64,7 +64,20 @@ def check(browser, root, width):
             apply.press("Enter")
             expect(page.locator("#error-message")).to_contain_text("zero samples")
             page.locator("#dismiss-error").click()
-            stop.fill("0.3")
+            stop.fill("0.100125")
+            units.select_option("samples")
+            expect(start).to_have_value("800")
+            expect(stop).to_have_value("801")
+            with page.expect_response(lambda r: "/api/audio?" in r.url) as one:
+                page.locator("#listen-original-span").click()
+            assert "start_sample=800&end_sample=801" in one.value.url
+            with page.expect_response(lambda r: r.url.endswith("/api/edit")) as corrected:
+                apply.press("Enter")
+            change, = corrected.value.json()["edits"]
+            assert (change["start_sample"], change["end_sample"]) == (800, 801)
+            page.locator("#undo-button").click()
+            expect(stop).to_have_value("2400")
+            units.select_option("seconds")
             start.fill("0.0000625")
             stop.fill("0.0003125")
             gain.fill("0")

@@ -169,3 +169,18 @@ def test_exact_sample_event_response_and_safe_retry(tmp_path):
         rejected = invoke(*args, *extra)
         assert rejected.returncode == 2 and 'Traceback' not in rejected.stderr
         assert (project.root / 'project.json').read_bytes() == current
+
+
+def test_cli_replaces_just_one_coincident_event(tmp_path):
+    source, samples = make_source(tmp_path)
+    project = Project.create(source, tmp_path / 'session')
+    layer = project.add_estimates({'fixture tone': samples})['fixture tone']
+    first = project.edit(layer, .01, .03, .337, 0)
+    second = project.edit(layer, .01, .03, .337, 0)
+    result = invoke('edit', project.root, layer, '--replace', first, '--start-sample', 80,
+                    '--end-sample', 240, '--gain', .5, '--fade-samples', 0)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)['event']['id'] == first
+    saved = Project.load(project.root)
+    assert [(row['id'], row['gain']) for row in saved.edits] == [(first, .5), (second, .337)]
+    assert saved.envelope(layer)[125] == .5 * .337
