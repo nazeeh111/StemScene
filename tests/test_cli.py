@@ -146,3 +146,26 @@ def test_model_download_integrity_failure_retains_partial_and_never_publishes(tm
     status = json.loads((partials[0] / 'download-manifest.json').read_text())
     assert status['status'] == 'failed'
     assert status['assets'][0]['received_bytes'] == 5
+
+
+def test_exact_sample_event_response_and_safe_retry(tmp_path):
+    source, samples = make_source(tmp_path)
+    project = Project.create(source, tmp_path / 'session')
+    layer = project.add_estimates({'fixture tone': samples})['fixture tone']
+    args = ('edit', project.root, layer, '--start-sample', 797, '--end-sample', 800, '--gain', 0)
+    result = invoke(*args, '--fade-samples', 9)
+    assert result.returncode == 0, result.stderr
+    receipt = json.loads(result.stdout)
+    event = receipt['event']
+    assert receipt['sample_rate'] == 8000
+    assert (event['start_sample'], event['end_sample'], event['fade_samples']) == (797, 800, 1)
+    changed = Project.load(project.root).render()
+    assert np.array_equal(changed[:798], samples[:798])
+    assert changed[798, 0] == 0 and changed[799, 0] == samples[799, 0]
+    revised = invoke(*args, '--fade-samples', 0, '--replace', event['id'])
+    assert revised.returncode == 0 and json.loads(revised.stdout)['event']['id'] == event['id']
+    current = (project.root / 'project.json').read_bytes()
+    for extra in (('--start', '0'), ('--end-sample', '801'), ('--fade-samples', '-1')):
+        rejected = invoke(*args, *extra)
+        assert rejected.returncode == 2 and 'Traceback' not in rejected.stderr
+        assert (project.root / 'project.json').read_bytes() == current

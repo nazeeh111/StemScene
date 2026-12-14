@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="dark">
   <title>STEMSCENE · Local sound layers</title>
   <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+  <script src="/app.js" type="module"></script>
 </head>
 <body>
   <a class="skip-link" href="#workspace">Skip to recording</a>
@@ -76,12 +76,23 @@
         <div class="selected-layer-heading"><span id="selected-color" class="layer-color" aria-hidden="true"></span><div><h3 id="selected-query"></h3><span id="selected-id" class="mono muted"></span></div></div>
         <p id="selected-uncertainty" class="small muted"></p>
         <div class="edit-mode"><span id="event-mode">New event</span><button id="new-event" class="button quiet" type="button" disabled>New event</button></div><form id="edit-form"><fieldset id="edit-fields" disabled>
-          <div class="time-fields"><label for="start-time">Start <span>seconds</span><input id="start-time" type="number" min="0" step="any" required></label><label for="end-time">End <span>seconds</span><input id="end-time" type="number" min="0" step="any" required></label></div>
+          <div class="time-mode">
+            <label for="time-unit">Time entry</label>
+            <select id="time-unit"><option value="seconds">Seconds</option><option value="samples">Samples</option></select>
+          </div>
+          <div class="time-fields">
+            <label for="start-time">Start <span>inclusive</span><input id="start-time" type="number" min="0" step="any" required aria-describedby="edit-plan"></label>
+            <label for="end-time">End <span>exclusive</span><input id="end-time" type="number" min="0" step="any" required aria-describedby="edit-plan"></label>
+          </div>
           <div class="gain-label"><label for="gain-range">Layer level</label><output id="gain-output" for="gain-range">25%</output></div>
           <input id="gain-range" type="range" min="0" max="1" step="0.01" value="0.25" aria-describedby="gain-help"><div class="range-labels"><span>Silent</span><span id="gain-maximum">Original level</span></div>
-          <p id="gain-help" class="small muted">Applies to this estimated layer inside the selected span.</p>
-          <label class="fade-label" for="fade-time">Fade at each edge <span>seconds</span><input id="fade-time" type="number" min="0" max="10" step="0.005" value="0.02" required></label>
-          <button id="apply-edit" class="button primary full-width" type="submit">Apply level change</button>
+          <p id="gain-help" class="small muted">Adjust by 1% or type the exact multiplier. A gain of 1 leaves this layer at its original level.</p>
+          <div class="time-fields event-values">
+            <label for="gain-value">Linear gain <span>0 to 4</span><input id="gain-value" type="number" min="0" max="4" step="any" value="0.25" required aria-describedby="gain-help"></label>
+            <label for="fade-time">Edge fade <span id="fade-unit">seconds</span><input id="fade-time" type="number" min="0" step="any" value="0.02" required aria-describedby="edit-plan"></label>
+          </div>
+          <p id="edit-plan" class="small" aria-live="polite" aria-atomic="true"></p>
+          <button id="apply-edit" aria-describedby="edit-plan" class="button primary full-width" type="submit">Apply level change</button>
         </fieldset></form>
         <div class="anchor-section"><div class="section-heading"><h3>Mixed-recording anchors</h3><span class="eyebrow">GUIDE</span></div><p class="small muted">Mark a span where this sound is present or absent, then estimate again. Present spans can contain other sounds.</p><div class="anchor-actions"><button id="anchor-present" class="button secondary" disabled>Present here</button><button id="anchor-absent" class="button secondary" disabled>Absent here</button></div><ul id="anchor-list" class="anchor-list"></ul></div>
         <p class="small muted lock-explanation">Locking protects the estimate when you add requests. Level edits remain available. Unlock to change its separation anchors.</p>

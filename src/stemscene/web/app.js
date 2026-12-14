@@ -1,10 +1,10 @@
-"use strict";
+import { sampleAt, selection, describeEvent } from "./event.mjs";
 
 const $ = (id) => document.getElementById(id);
 const token = document.querySelector('meta[name="stemscene-token"]').content;
 const colors = ["#b6cba0", "#b5b3df", "#d7b28b", "#8bc5c4", "#d19eb0", "#c2c88e", "#8eb6dc", "#cba5d7"];
 const ui = { project: null, selectedId: null, editId: null, config: { model_ready: false }, pending: false,
-  jobId: null, pollTimer: null, span: [0, 0], pendingPlayback: null, loadedPlayback: null };
+  sampleMode: false, jobId: null, pollTimer: null, span: [0, 0], pendingPlayback: null, loadedPlayback: null };
 
 function text(id, value) { $(id).textContent = value; }
 function showError(error) {
@@ -16,9 +16,18 @@ function status(message) { text("status-message", message); }
 function busy() { return ui.pending || Boolean(ui.jobId); }
 function selectedLayer() { return ui.project?.layers.find((layer) => layer.id === ui.selectedId); }
 function time(value, precision = 2) {
-  const safe = Math.max(0, Number(value) || 0);
-  const minutes = Math.floor(safe / 60);
-  return `${minutes}:${(safe % 60).toFixed(precision).padStart(precision ? 3 + precision : 2, "0")}`;
+  const scale = 10 ** precision;
+  const ticks = Math.round(Math.max(0, Number(value) || 0) * scale);
+  const minutes = Math.floor(ticks / (60 * scale));
+  const seconds = (ticks % (60 * scale)) / scale;
+  return `${minutes}:${seconds.toFixed(precision).padStart(precision ? 3 + precision : 2, "0")}`;
+}
+
+function spanLabel(first, stop) {
+  const rate = ui.project.sample_rate;
+  return stop - first < rate / 100
+    ? `Samples [${first}, ${stop})`
+    : `${time(first / rate)}–${time(stop / rate)}`;
 }
 function colorFor(id) {
   const index = ui.project?.layers.findIndex((layer) => layer.id === id) ?? 0;
@@ -89,7 +98,14 @@ function renderLayers() {
     const identity = document.createElement("small");
     identity.textContent = `ESTIMATE · ${layer.id.slice(0, 8)}`;
     select.append(name, identity);
-    select.addEventListener("click", () => { if(ui.selectedId !== layer.id) ui.editId = null; ui.selectedId = layer.id; renderLayers(); renderInspector(); updateControls(); });
+    select.addEventListener("click", () => {
+      if (ui.selectedId !== layer.id) {
+        ui.selectedId = layer.id;
+        renderLayers();
+        newEvent();
+      }
+      $("start-time").focus();
+    });
     const actions = document.createElement("div"); actions.className = "layer-card-actions";
     const listen = document.createElement("button");
     listen.type = "button"; listen.className = "button"; listen.textContent = "▶ Listen";
@@ -107,6 +123,27 @@ function renderLayers() {
   }
 }
 
+const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 3 });
+
+function showGain() {
+  const gain = $("gain-value").valueAsNumber;
+  if (!Number.isFinite(gain) || gain < 0 || gain > 4) { text("gain-output", "0–4 only"); return; }
+  // The slider is a coarse control. Only the number field is authoritative.
+  const slider = $("gain-range");
+  if (document.activeElement !== slider) slider.max = gain > 1 ? "4" : "1";
+  slider.value = String(gain);
+  text("gain-maximum", slider.max === "4" ? "400%" : "Original level");
+  text("gain-output", percent.format(gain));
+}
+
+function renderPlan() {
+  if (!selectedLayer()) return;
+  try {
+    const plan = describeEvent(ui.project, ui.selectedId, ui.editId, validateSpan(), fieldSeconds("fade-time"));
+    if ($("edit-plan").textContent !== plan) text("edit-plan", plan);
+  } catch (error) { text("edit-plan", error.message); }
+}
+
 function renderInspector() {
   const layer = selectedLayer();
   $("inspector-empty").hidden = Boolean(layer);
@@ -119,12 +156,10 @@ function renderInspector() {
   text("event-mode", saved ? "Editing saved event" : "New event");
   text("apply-edit", saved ? "Update event" : "Apply level change");
   if (saved) {
-    $("gain-range").max = String(Math.max(1,saved.gain));
-    $("gain-range").value = String(saved.gain);
-    $("fade-time").value = String(saved.fade_samples/ui.project.sample_rate);
+    $("gain-value").value = String(saved.gain);
+    $("fade-time").value = fieldValue(saved.fade_samples / ui.project.sample_rate);
   }
-  text("gain-maximum", Number($("gain-range").max)>1 ? `${Math.round(Number($("gain-range").max)*100)}%` : "Original level");
-  text("gain-output", `${Math.round(Number($("gain-range").value)*100)}%`);
+  showGain();
   const querySet = layer.metadata?.query_set || [];
   const overlaps = layer.metadata?.refinement?.ambiguous_query_pairs || [];
   const related = overlaps.filter(([a,b]) => querySet[a] === layer.query || querySet[b] === layer.query)
@@ -132,8 +167,6 @@ function renderInspector() {
   text("selected-uncertainty", related.length
     ? `This description overlaps ${[...new Set(related)].join(", ")}. These estimates may share a sound. Group them or add a useful anchor.`
     : "Estimated sound class. Listen for other sounds inside this layer before editing.");
-  $("start-time").max = String(ui.project.duration);
-  $("end-time").max = String(ui.project.duration);
   syncTimeFields();
   const list = $("anchor-list"); list.replaceChildren();
   (layer.anchors || []).forEach((anchor, index) => {
@@ -151,22 +184,38 @@ function renderInspector() {
   });
 }
 
+function fieldValue(seconds) {
+  return String(ui.sampleMode ? sampleAt(seconds, ui.project.sample_rate) : seconds);
+}
+
+function fieldSeconds(id) {
+  const value = $(id).valueAsNumber;
+  if (!ui.sampleMode) return value;
+  if (!Number.isSafeInteger(value)) throw new Error("Use whole numbers for samples.");
+  return value / ui.project.sample_rate;
+}
+
 function syncTimeFields() {
-  const inputTime = (value) => String(Math.min(ui.project.duration, Math.max(0, Math.round(value*1e6)/1e6)));
-  $("start-time").value = inputTime(ui.span[0]);
-  $("end-time").value = inputTime(ui.span[1]);
+  const limit = String(ui.sampleMode ? ui.project.frames : ui.project.duration);
+  $("start-time").max = limit;
+  $("end-time").max = limit;
+  $("start-time").value = fieldValue(ui.span[0]);
+  $("end-time").value = fieldValue(ui.span[1]);
   renderSpan();
 }
 
 function renderSpan() {
-  text("selection-summary", `${time(ui.span[0])}–${time(ui.span[1])} selected`);
+  const [first, stop] = ui.span.map(t => sampleAt(t, ui.project.sample_rate));
+  text("selection-summary", `${spanLabel(first, stop)} selected`);
+  renderPlan();
   drawWaveform();
 }
 
 function setSpan(start, end, { syncFields = true } = {}) {
   if (!ui.project) return;
-  const duration = ui.project.duration;
-  const next = [Math.max(0, Math.min(start, duration)), Math.max(0, Math.min(end, duration))].sort((a, b) => a - b);
+  const rate = ui.project.sample_rate;
+  const next = [start, end].map(t => sampleAt(Math.max(0, Math.min(t, ui.project.duration)), rate) / rate)
+    .sort((a, b) => a - b);
   if (ui.span[0] !== next[0] || ui.span[1] !== next[1]) {
     const pendingSelection = ui.pendingPlayback?.span;
     const loadedSelection = ui.loadedPlayback?.span;
@@ -184,20 +233,28 @@ function setSpan(start, end, { syncFields = true } = {}) {
 function renderProject(project) {
   const changedProject = !ui.project || project.id !== ui.project.id;
   const changedRevision = !ui.project || project.revision !== ui.project.revision;
-  const oldEditCount = ui.project?.edits.length || 0;
+  const previous = ui.project?.edits || [];
   ui.project = project;
   if (changedProject) {
     if (["reject", "hard", "preserve"].includes(project.export_origin?.clipping)) $("clipping-policy").value = project.export_origin.clipping;
     const lastEdit = project.edits?.at(-1);
     ui.selectedId = lastEdit?.layer_id || project.layers[0]?.id || null;
     ui.editId = lastEdit?.id || null;
-    ui.span = lastEdit ? [lastEdit.start_sample/project.sample_rate, lastEdit.end_sample/project.sample_rate]
-      : [0, Math.min(5, project.duration)];
+    if (!lastEdit) resetEventInputs();
+    ui.span = [0, Math.min(5, project.duration)];
   } else if (!project.layers.some((layer) => layer.id === ui.selectedId)) {
     ui.selectedId = project.layers[0]?.id || null;
   }
-  if (!changedProject && project.edits.length>oldEditCount) ui.editId = project.edits.at(-1).id;
-  if (ui.editId && !project.edits.some((edit) => edit.id===ui.editId)) ui.editId = null;
+  if (!changedProject && project.edits.length > previous.length) {
+    const oldIds = new Set(previous.map(event => event.id));
+    ui.editId = project.edits.find(event => !oldIds.has(event.id))?.id || null;
+  }
+  // A replacement keeps its ID. Undo must restore its boundaries as well as its gain.
+  const selected = project.edits.find(event => event.id === ui.editId);
+  if (selected) {
+    ui.selectedId = selected.layer_id;
+    ui.span = [selected.start_sample / project.sample_rate, selected.end_sample / project.sample_rate];
+  } else ui.editId = null;
   if (changedProject || changedRevision) resetPlayback();
   $("empty-recording").hidden = true;
   $("recording-content").hidden = false;
@@ -212,9 +269,14 @@ function renderProject(project) {
   renderLayers(); renderInspector(); renderEvents(); updateControls(); syncTimeFields();
 }
 
+function resetEventInputs() {
+  $("gain-value").value = ".25";
+  $("fade-time").value = fieldValue(.02);
+}
+
 function newEvent() {
   ui.editId = null;
-  $("gain-range").max = "1"; $("gain-range").value = ".25"; $("fade-time").value = ".02";
+  resetEventInputs();
   renderInspector(); renderEvents(); updateControls();
 }
 
@@ -230,11 +292,18 @@ function renderEvents() {
     const row = document.createElement("div"); row.className = `event-row${event.id===ui.editId ? " selected" : ""}`;
     const edit = document.createElement("button"); edit.type="button"; edit.className="event-button event-select";
     const name = document.createElement("strong"); name.textContent=layer.query;
-    const detail = document.createElement("span"); detail.textContent=`${time(event.start_sample/ui.project.sample_rate)}–${time(event.end_sample/ui.project.sample_rate)} · ${Math.round(event.gain*100)}% gain`;
-    edit.append(name,detail); edit.setAttribute("aria-label",`Edit saved ${layer.query} event`);
-    edit.addEventListener("click",()=>{ui.selectedId=layer.id;ui.editId=event.id;setSpan(event.start_sample/ui.project.sample_rate,event.end_sample/ui.project.sample_rate);renderLayers();renderInspector();renderEvents();updateControls();});
+    const detail = document.createElement("span");
+    const span = spanLabel(event.start_sample, event.end_sample);
+    detail.textContent = `${span} · ${percent.format(event.gain)} gain`;
+    edit.append(name,detail); edit.setAttribute("aria-label",`Edit saved ${layer.query} event, ${detail.textContent}`);
+    edit.addEventListener("click", () => {
+      ui.selectedId = layer.id; ui.editId = event.id;
+      setSpan(event.start_sample / ui.project.sample_rate, event.end_sample / ui.project.sample_rate);
+      renderLayers(); renderInspector(); renderEvents(); updateControls();
+      $("start-time").focus();
+    });
     const remove=document.createElement("button");remove.type="button";remove.className="event-button event-remove";remove.textContent="Remove";
-    remove.setAttribute("aria-label",`Remove saved ${layer.query} event`);
+    remove.setAttribute("aria-label",`Remove saved ${layer.query} event, ${detail.textContent}`);
     remove.addEventListener("click",()=>mutate("/api/remove-edit",{edit_id:event.id},"Event removed. Undo can restore it."));
     row.append(edit,remove);list.append(row);
   }
@@ -348,15 +417,12 @@ function resetPlayback() {
 async function listenTo(kind, layerId = "", query = "", selection = false) {
   if (!ui.project) return;
   const projectId = ui.project.id;
-  let span = null;
+  let span = null, startSample = 0, endSample = 0;
   if (selection) {
-    try { span = validateSpan(); setSpan(...span); }
-    catch (error) { showError(error); return; }
-  }
-  const startSample = span ? Math.round(span[0] * ui.project.sample_rate) : 0;
-  const endSample = span ? Math.round(span[1] * ui.project.sample_rate) : 0;
-  if (span && (startSample < 0 || startSample >= endSample || endSample > ui.project.frames)) {
-    showError("Select a nonempty time span within the recording."); return;
+    try {
+      ({ first: startSample, stop: endSample, seconds: span } = validateSpan());
+      setSpan(...span);
+    } catch (error) { showError(error); return; }
   }
   const label = kind === "original" ? "Original recording" : kind === "mix" ? "Edited mix" : `Estimated ${query}`;
   const pending = { span };
@@ -376,7 +442,7 @@ async function listenTo(kind, layerId = "", query = "", selection = false) {
       span,
       start: startSample / ui.project.sample_rate,
       url: URL.createObjectURL(blob),
-      label: span ? `${label} · selection ${time(span[0])}–${time(span[1])}` : label,
+      label: span ? `${label} · selection ${spanLabel(startSample, endSample)}` : label,
       button: kind === "stem" ? null : `listen-${kind}${span ? "-span" : ""}`,
       allowPlayNotice: true,
     };
@@ -437,17 +503,13 @@ function drawWaveform() {
 }
 
 function validateSpan() {
-  const start = Number($("start-time").value), end = Number($("end-time").value);
-  if (!ui.project || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= end || end > ui.project.duration) {
-    throw new Error("Choose a start before the end, within this recording.");
-  }
-  return [start, end];
+  return selection(fieldSeconds("start-time"), fieldSeconds("end-time"), ui.project);
 }
 
 async function addAnchor(present) {
   const layer = selectedLayer(); if (!layer || busy()) return;
   try {
-    const [start, end] = validateSpan();
+    const [start, end] = validateSpan().seconds;
     setSpan(start, end);
     await mutate("/api/anchors", { layer_id: layer.id, anchors: [...(layer.anchors || []), { start, end, present }] },
       "Anchor saved. Leave the request field blank and estimate again to apply anchors to existing layers.");
@@ -499,28 +561,42 @@ $("stop-button").addEventListener("click", () => {
   drawWaveform();
 });
 $("audio-player").addEventListener("timeupdate", drawWaveform);
-$("gain-range").addEventListener("input", (event) => { text("gain-output", `${Math.round(Number(event.target.value) * 100)}%`); });
+$("gain-range").addEventListener("input", event => {
+  $("gain-value").value = event.target.value;
+  showGain();
+});
+$("gain-value").addEventListener("input", showGain);
+$("fade-time").addEventListener("input", renderPlan);
+$("time-unit").addEventListener("change", () => {
+  const fade = $("fade-time");
+  const seconds = fade.valueAsNumber / (ui.sampleMode ? ui.project.sample_rate : 1);
+  ui.sampleMode = $("time-unit").value === "samples";
+  for (const id of ["start-time", "end-time", "fade-time"]) $(id).step = ui.sampleMode ? "1" : "any";
+  text("fade-unit", $("time-unit").value);
+  if (Number.isFinite(seconds)) fade.value = fieldValue(seconds);
+  syncTimeFields();
+});
 for (const id of ["start-time", "end-time"]) $(id).addEventListener("change", () => {
-  try { setSpan(...validateSpan()); } catch (error) { showError(error); }
+  try { setSpan(...validateSpan().seconds); } catch (_) { renderPlan(); }
 });
 for (const id of ["start-time", "end-time"]) $(id).addEventListener("input", () => {
   try {
-    const [start, end] = validateSpan();
+    const [start, end] = validateSpan().seconds;
     setSpan(start, end, { syncFields: false });
-  } catch (_) { /* Leave partially typed numbers untouched until submission. */ }
+  } catch (_) { renderPlan(); }
 });
 $("edit-form").addEventListener("submit", async (event) => {
   event.preventDefault(); const layer = selectedLayer(); if (!layer) return;
   try {
-    const [start, end] = validateSpan();
+    const [start, end] = validateSpan().seconds;
     setSpan(start, end);
-    const fade = Number($("fade-time").value), gain = Number($("gain-range").value);
+    const fade = fieldSeconds("fade-time"), gain = $("gain-value").valueAsNumber;
     if (!Number.isFinite(fade) || fade < 0 || !Number.isFinite(gain)) throw new Error("Choose a finite fade and layer level.");
     await mutate("/api/edit", { layer_id: layer.id, start, end, gain, fade_seconds: fade, edit_id: ui.editId },
-      `Level change saved for ${time(start)}–${time(end)}. Listen to the edited mix to check it.`);
+      "Level change saved. Choose Edited selection to hear the saved interval.");
   } catch (error) { showError(error); }
 });
-$("new-event").addEventListener("click",newEvent);
+$("new-event").addEventListener("click", () => { newEvent(); $("start-time").focus(); });
 $("anchor-present").addEventListener("click", () => addAnchor(true));
 $("anchor-absent").addEventListener("click", () => addAnchor(false));
 $("export-button").addEventListener("click", exportProject);

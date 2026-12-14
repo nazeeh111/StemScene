@@ -38,6 +38,37 @@ Open the printed loopback URL. Choose **Open exported project** and select [the 
 
 This route installs NumPy, SciPy and soundfile, and downloads no model weights. The supplied layer is 0.6 times the synthetic recording, demonstrating editing and handoff rather than source separation. Existing exports carry original audio and undo history; review them before sharing. The tagged 0.1.0b1 release retains its original command set; use current source for portable project reopen.
 
+### Place an edit by sample number
+
+In the editor, choose **Time entry → Samples**. Start is inclusive and end
+is exclusive. Enter an exact **Linear gain** or use the 1% slider. Check
+the applied edge fades and overlap warning before saving. Selecting a saved
+event with Enter focuses the start field. Undo restores its interval, fade
+and level together.
+
+For a reproducible check on the [same stereo example](docs/demo/assets/model-free-editing.zip),
+open a fresh copy and mute two samples of its supplied estimate. This interval
+is outside the saved event. The CLI returns the event ID, actual sample
+boundaries, gain and effective fade for use with `--replace`.
+
+```sh
+demo=$(mktemp -d)
+uv run --locked python -m zipfile -e docs/demo/assets/model-free-editing.zip "$demo/bundle"
+uv run --locked stemscene reopen "$demo/bundle" "$demo/session"
+uv run --locked stemscene edit "$demo/session" 2c6e5d4595554afcb4c073eae216a7c9 \
+  --start-sample 2803 --end-sample 2805 --gain 0
+uv run --locked stemscene export "$demo/session" "$demo/export"
+uv run --locked python examples/recombine.py "$demo/export"
+uv run --locked stemscene undo "$demo/session"
+```
+
+At 8 kHz the default 5 ms fade asks for 40 samples per edge. Only two
+samples fit here, so the event uses zero fade. All four channel values in
+the interval change. The other 15,996 stay identical to the reopened mix.
+The supplied layer is 60% of the recording, so 40% remains. This is an
+[arithmetic check](tests/test_event_boundaries.py), too short to judge by ear.
+For audible changes, use the longer saved event above.
+
 ### Estimate new layers locally
 
 The optional extraction route starts with an authorized mono recording. From this checkout:

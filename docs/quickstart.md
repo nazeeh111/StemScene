@@ -8,6 +8,10 @@ three-query CPU inference, API editing, export and standalone replay. Exact
 versions, measurements and remaining platform limits are in
 [verification](verification.md). A command listing alone is not an executed check.
 
+For **editing without extraction**, start with the
+[model-free sample walkthrough](../README.md#place-an-edit-by-sample-number).
+It uses a supplied synthetic stereo layer and the base package.
+
 ## Install the locked checkout
 
 Python 3.11 and 3.12 are admitted; the local executed runtime is Python 3.12.13. From the repository root, with uv installed:
@@ -105,7 +109,15 @@ uv run --locked --extra models stemscene lock "$STEMSCENE_PROJECT" "$STEMSCENE_L
 
 A gain of `0.25` is 25% linear amplitude; `0` removes the selected estimate, not a guaranteed clean physical source. Fades stay inside the selected span. Choose spans within your own recording; the times here are illustrative.
 
-A new `edit` command adds another multiplicative gain operation. To revise a saved event without stacking another attenuation, copy its event ID from the `edits` list in `inspect` and use `--replace`. Removing an event is also undoable:
+The command prints the saved `event` with its ID, effective sample span and
+fade. To specify integer boundaries directly, use `--start-sample`,
+`--end-sample` and optionally `--fade-samples` in place of their second-based
+counterparts. The [audio contract](audio-contract.md#sample-boundaries-and-short-fades)
+explains rounding and shortened fades.
+
+A new `edit` command adds another multiplicative gain operation. Copy
+`event.id` from the response or find it in `inspect`. Use `--replace` to
+revise that event. Removing an event is also undoable.
 
 ```sh
 STEMSCENE_EVENT="paste-event-id-here"
