@@ -24,3 +24,8 @@
 .event-values { margin: 16px 0 10px; }
 #edit-plan { color: #d7dcca; line-height: 1.6; margin-bottom: 14px; font-variant-numeric: tabular-nums; }
 .event-select strong, .event-select span { overflow-wrap: anywhere; }
+
+.edit-ids { margin: 0 0 12px; color: #d7dcca; font-size: 11px; }
+.edit-ids summary { cursor: pointer; padding: 6px 0; }
+.edit-ids label { display: block; margin-top: 6px; }
+.edit-ids input { width: 100%; min-width: 0; margin-top: 4px; padding: 8px; font: 11px var(--mono); background: var(--bg); color: var(--text); border: 1px solid #727f7a; }

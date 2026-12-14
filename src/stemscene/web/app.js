@@ -152,8 +152,12 @@ function renderInspector() {
   text("selected-query", layer.query);
   text("selected-id", `LAYER ${layer.id.slice(0, 12)}`);
   $("selected-color").style.background = colorFor(layer.id);
-  const saved = ui.project.edits.find((edit) => edit.id === ui.editId && edit.layer_id === layer.id);
-  text("event-mode", saved ? "Editing saved event" : "New event");
+  const index = ui.project.edits.findIndex(edit => edit.id === ui.editId && edit.layer_id === layer.id);
+  const saved = ui.project.edits[index];
+  text("event-mode", saved ? `Editing event ${index + 1}` : "New event");
+  $("layer-id").value = layer.id;
+  $("event-id-row").hidden = !saved;
+  $("event-id").value = saved?.id || "";
   text("apply-edit", saved ? "Update event" : "Apply level change");
   if (saved) {
     $("gain-value").value = String(saved.gain);
@@ -286,16 +290,19 @@ function renderEvents() {
   text("event-count", String(events.length));
   $("events-empty").hidden = events.length>0;
   $("events-limit").hidden = events.length<=100;
-  for (const event of events.slice(-100).reverse()) {
+  for (let i = events.length - 1; i >= Math.max(0, events.length - 100); i--) {
+    const event = events[i];
     const layer = ui.project.layers.find((item) => item.id===event.layer_id);
     if (!layer) continue;
     const row = document.createElement("div"); row.className = `event-row${event.id===ui.editId ? " selected" : ""}`;
     const edit = document.createElement("button"); edit.type="button"; edit.className="event-button event-select";
-    const name = document.createElement("strong"); name.textContent=layer.query;
+    const name = document.createElement("strong");
+    name.textContent = `Event ${i + 1} · ${layer.query}`;
     const detail = document.createElement("span");
     const span = spanLabel(event.start_sample, event.end_sample);
     detail.textContent = `${span} · ${percent.format(event.gain)} gain`;
-    edit.append(name,detail); edit.setAttribute("aria-label",`Edit saved ${layer.query} event, ${detail.textContent}`);
+    edit.append(name, detail);
+    edit.setAttribute("aria-label", `Edit ${name.textContent}, ${detail.textContent}`);
     edit.addEventListener("click", () => {
       ui.selectedId = layer.id; ui.editId = event.id;
       setSpan(event.start_sample / ui.project.sample_rate, event.end_sample / ui.project.sample_rate);
@@ -303,7 +310,7 @@ function renderEvents() {
       $("start-time").focus();
     });
     const remove=document.createElement("button");remove.type="button";remove.className="event-button event-remove";remove.textContent="Remove";
-    remove.setAttribute("aria-label",`Remove saved ${layer.query} event, ${detail.textContent}`);
+    remove.setAttribute("aria-label", `Remove ${name.textContent}, ${detail.textContent}`);
     remove.addEventListener("click",()=>mutate("/api/remove-edit",{edit_id:event.id},"Event removed. Undo can restore it."));
     row.append(edit,remove);list.append(row);
   }
@@ -567,14 +574,25 @@ $("gain-range").addEventListener("input", event => {
 });
 $("gain-value").addEventListener("input", showGain);
 $("fade-time").addEventListener("input", renderPlan);
+for (const id of ["layer-id", "event-id"]) $(id).addEventListener("focus", event => event.target.select());
 $("time-unit").addEventListener("change", () => {
-  const fade = $("fade-time");
-  const seconds = fade.valueAsNumber / (ui.sampleMode ? ui.project.sample_rate : 1);
-  ui.sampleMode = $("time-unit").value === "samples";
+  // ui.span holds the last valid selection. Never substitute it for a draft.
+  const units = $("time-unit");
+  let span, fade;
+  try {
+    span = validateSpan();
+    fade = fieldSeconds("fade-time");
+    if (!Number.isFinite(fade) || fade < 0) throw new Error("Enter a nonnegative fade.");
+  } catch (error) {
+    units.value = ui.sampleMode ? "samples" : "seconds";
+    text("edit-plan", error.message + " Fix the fields before changing units.");
+    return;
+  }
+  ui.sampleMode = units.value === "samples";
   for (const id of ["start-time", "end-time", "fade-time"]) $(id).step = ui.sampleMode ? "1" : "any";
-  text("fade-unit", $("time-unit").value);
-  if (Number.isFinite(seconds)) fade.value = fieldValue(seconds);
-  syncTimeFields();
+  text("fade-unit", units.value);
+  $("fade-time").value = fieldValue(fade);
+  setSpan(...span.seconds);
 });
 for (const id of ["start-time", "end-time"]) $(id).addEventListener("change", () => {
   try { setSpan(...validateSpan().seconds); } catch (_) { renderPlan(); }

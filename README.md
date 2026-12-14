@@ -44,7 +44,10 @@ In the editor, choose **Time entry → Samples**. Start is inclusive and end
 is exclusive. Enter an exact **Linear gain** or use the 1% slider. Check
 the applied edge fades and overlap warning before saving. Selecting a saved
 event with Enter focuses the start field. Undo restores its interval, fade
-and level together.
+and level together. Fix an invalid interval before switching units. Event
+numbers distinguish matching edits in this revision. Expand **IDs for CLI
+and API** to copy the persistent layer ID and event ID for `--replace` or
+`remove-edit`. Focusing either field selects its complete value.
 
 For a reproducible check on the [same stereo example](docs/demo/assets/model-free-editing.zip),
 open a fresh copy and mute two samples of its supplied estimate. This interval

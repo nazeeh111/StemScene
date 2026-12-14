@@ -75,7 +75,13 @@
       <div id="inspector-content" hidden>
         <div class="selected-layer-heading"><span id="selected-color" class="layer-color" aria-hidden="true"></span><div><h3 id="selected-query"></h3><span id="selected-id" class="mono muted"></span></div></div>
         <p id="selected-uncertainty" class="small muted"></p>
-        <div class="edit-mode"><span id="event-mode">New event</span><button id="new-event" class="button quiet" type="button" disabled>New event</button></div><form id="edit-form"><fieldset id="edit-fields" disabled>
+        <div class="edit-mode"><span id="event-mode">New event</span><button id="new-event" class="button quiet" type="button" disabled>New event</button></div>
+        <details class="edit-ids">
+          <summary>IDs for CLI and API</summary>
+          <label>Layer ID<input id="layer-id" type="text" readonly></label>
+          <label id="event-id-row">Event ID<input id="event-id" type="text" readonly></label>
+        </details>
+        <form id="edit-form"><fieldset id="edit-fields" disabled>
           <div class="time-mode">
             <label for="time-unit">Time entry</label>
             <select id="time-unit"><option value="seconds">Seconds</option><option value="samples">Samples</option></select>
