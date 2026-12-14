@@ -45,10 +45,14 @@ def _parser() -> argparse.ArgumentParser:
     edit = commands.add_parser("edit", help="Multiply one estimated layer's gain inside a selected time span")
     edit.add_argument("project", type=Path)
     edit.add_argument("layer_id")
-    edit.add_argument("--start", type=float, required=True, help="Start in seconds, inclusive")
-    edit.add_argument("--end", type=float, required=True, help="End in seconds, exclusive")
+    for edge, rule in (("start", "inclusive"), ("end", "exclusive")):
+        boundary = edit.add_mutually_exclusive_group(required=True)
+        boundary.add_argument(f"--{edge}", type=float, help=f"Time in seconds, {rule}")
+        boundary.add_argument(f"--{edge}-sample", type=int, help=f"Zero-based sample boundary, {rule}")
     edit.add_argument("--gain", type=float, required=True, help="Linear amplitude gain from 0 to 4")
-    edit.add_argument("--fade", type=float, default=.005, help="Fade duration in seconds, inside the selected span")
+    fade = edit.add_mutually_exclusive_group()
+    fade.add_argument("--fade", type=float, default=.005, help="Seconds per edge (default 0.005)")
+    fade.add_argument("--fade-samples", type=int, help="Samples per edge, shortened to fit the target gain")
     edit.add_argument("--replace", help="ID of a saved event to update instead of multiplying another operation")
     remove = commands.add_parser("remove-edit", help="Remove one saved gain event, with undo")
     remove.add_argument("project", type=Path)
@@ -193,8 +197,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                                      print(f"Computed proposal {done}/{total}", file=sys.stderr, flush=True))
             _print({"project": str(project.root), "revision": project.revision, "layers": layers})
         elif args.command == "edit":
-            session.change("edit", args.layer_id, args.start, args.end, args.gain, args.fade, edit_id=args.replace)
-            _print({"revision": project.revision, "layer_id": args.layer_id})
+            def seconds(value: float | None, sample: int | None) -> float:
+                if sample is None:
+                    # argparse requires a boundary or supplies the default fade.
+                    assert value is not None
+                    return value
+                if not 0 <= sample <= project.original.frames:
+                    raise AudioContractError(f"Choose sample boundaries between 0 and {project.original.frames}")
+                return sample / project.sample_rate
+
+            event_id = session.change(
+                "edit", args.layer_id, seconds(args.start, args.start_sample),
+                seconds(args.end, args.end_sample), args.gain,
+                seconds(args.fade, args.fade_samples), edit_id=args.replace,
+            )
+            event = next(e for e in project.edits if e["id"] == event_id)
+            _print({"revision": project.revision, "layer_id": args.layer_id,
+                    "sample_rate": project.sample_rate, "event": event})
         elif args.command == "remove-edit":
             session.change("remove_edit", args.edit_id)
             _print({"revision": project.revision, "removed_edit": args.edit_id})

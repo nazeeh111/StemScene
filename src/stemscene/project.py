@@ -411,7 +411,12 @@ class Project:
                 or not 0 <= start < end <= self.original.duration or fade_seconds < 0):
             raise AudioContractError("Edit must be a finite in-recording span")
         start_sample, end_sample = round(start * self.sample_rate), round(end * self.sample_rate)
-        fade = min(round(fade_seconds * self.sample_rate), (end_sample - start_sample) // 2)
+        if end_sample <= start_sample:
+            raise AudioContractError("Selection rounds to zero samples. Widen it by at least one sample.")
+        # Each ramp excludes its target endpoint. Keep a center sample at gain.
+        # Old stored fade counts are still valid and replay with their original shape.
+        requested = round(min(fade_seconds, self.original.duration) * self.sample_rate)
+        fade = min(requested, (end_sample - start_sample - 1) // 2)
         record = {"id": edit_id or uuid4().hex, "layer_id": layer_id, "start_sample": start_sample,
                   "end_sample": end_sample, "gain": float(gain), "fade_samples": fade,
                   "fade_shape": "linear-amplitude-inside-span"}

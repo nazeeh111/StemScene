@@ -211,9 +211,9 @@ def make_server(session: BrowserSession, port: int = 8765) -> ThreadingHTTPServe
                 if path.path == "/":
                     source = (assets/"index.html").read_text().replace("__SESSION_TOKEN__", session.token)
                     return self.send_bytes(source.encode(), "text/html; charset=utf-8")
-                if path.path in {"/app.js", "/styles.css"}:
+                if path.path in {"/app.js", "/event.mjs", "/styles.css"}:
                     return self.send_bytes((assets/path.path[1:]).read_bytes(),
-                                           "text/javascript; charset=utf-8" if path.path.endswith(".js") else "text/css; charset=utf-8")
+                                           "text/javascript; charset=utf-8" if path.path.endswith((".js", ".mjs")) else "text/css; charset=utf-8")
                 if path.path == "/api/config":
                     return self.send_json({"model_ready": session.configured,
                         "model_message": "Local files configured. First extraction loads the model." if session.configured else "Saved editing and export are ready. New layer estimates need local AudioSep and trained refiner paths.",
